@@ -1,0 +1,6 @@
+{
+  "name": "TikTok India",
+  "description": "Short-form video social app prototype with neon dark theme and Indian tricolor-inspired accents.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

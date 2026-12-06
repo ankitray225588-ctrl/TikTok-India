@@ -1,0 +1,182 @@
+{
+  "entities": {
+    "PublishedReel": {
+      "title": "PublishedReel",
+      "description": "Metadata for a short-form video published to TikTok India and stored in Firebase Cloud Storage.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the creator who published the reel."
+        },
+        "creatorHandle": {
+          "type": "string",
+          "description": "Creator @handle displayed on the reel."
+        },
+        "creatorName": {
+          "type": "string",
+          "description": "Creator display name."
+        },
+        "caption": {
+          "type": "string",
+          "description": "Video description and caption."
+        },
+        "hashtags": {
+          "type": "array",
+          "description": "List of up to 15 hashtags associated with the reel."
+        },
+        "audioTrack": {
+          "type": "string",
+          "description": "Selected audio track label."
+        },
+        "filterName": {
+          "type": "string",
+          "description": "Visual filter preset applied to the reel."
+        },
+        "privacy": {
+          "type": "string",
+          "description": "Visibility level for the reel.",
+          "enum": ["Everyone", "Friends", "Only Me"]
+        },
+        "allowComments": {
+          "type": "boolean",
+          "description": "Whether comments are enabled."
+        },
+        "allowDuet": {
+          "type": "boolean",
+          "description": "Whether Duet and Stitch are enabled."
+        },
+        "videoUrl": {
+          "type": "string",
+          "description": "Firebase Cloud Storage download URL for the uploaded MP4 video."
+        },
+        "storagePath": {
+          "type": "string",
+          "description": "Cloud Storage object path for the video file."
+        },
+        "coverUrl": {
+          "type": "string",
+          "description": "Optional Cloud Storage download URL for the selected video cover thumbnail."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Effective playback duration in seconds after trimming."
+        },
+        "trimStartMs": {
+          "type": "integer",
+          "description": "Trim start offset in milliseconds."
+        },
+        "trimEndMs": {
+          "type": "integer",
+          "description": "Trim end offset in milliseconds."
+        },
+        "likesCount": {
+          "type": "integer",
+          "description": "Initial or current likes count."
+        },
+        "commentsCount": {
+          "type": "integer",
+          "description": "Initial or current comments count."
+        },
+        "sharesCount": {
+          "type": "integer",
+          "description": "Initial or current shares count."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "creatorHandle",
+        "creatorName",
+        "caption",
+        "hashtags",
+        "audioTrack",
+        "filterName",
+        "privacy",
+        "allowComments",
+        "allowDuet",
+        "videoUrl",
+        "storagePath",
+        "durationSeconds",
+        "trimStartMs",
+        "trimEndMs",
+        "likesCount",
+        "commentsCount",
+        "sharesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Owner-scoped creator profile document.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Creator display name."
+        },
+        "handle": {
+          "type": "string",
+          "description": "Creator @handle."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Optional creator bio."
+        },
+        "city": {
+          "type": "string",
+          "description": "Optional creator city."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "Optional avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "handle",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/reels/{reelId}": {
+      "schema": {
+        "$ref": "#/entities/PublishedReel"
+      },
+      "description": "Published short-form video reels with Cloud Storage media references."
+    },
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Authenticated user profile metadata."
+    }
+  }
+}

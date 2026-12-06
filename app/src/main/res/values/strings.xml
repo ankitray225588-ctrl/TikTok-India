@@ -1,0 +1,59 @@
+<resources>
+    <string name="app_name">TikTok India</string>
+    <string name="tagline_india">Made for Bharat Creators</string>
+    <string name="prototype_notice">Prototype Preview: Auth, uploads &amp; messaging run locally until connected to Firebase.</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_explore">Explore</string>
+    <string name="nav_create">Create</string>
+    <string name="nav_inbox">Inbox</string>
+    <string name="nav_profile">Profile</string>
+
+    <!-- Auth -->
+    <string name="auth_welcome_title">Welcome to TikTok India</string>
+    <string name="auth_welcome_subtitle">Short stories, desi beats &amp; vibrant creators across Bharat.</string>
+    <string name="auth_tab_phone">Phone (+91)</string>
+    <string name="auth_tab_email">Email</string>
+    <string name="auth_login_cta">Sign In</string>
+    <string name="auth_google_cta">Sign in with Google</string>
+    <string name="auth_guest_cta">Explore as Guest</string>
+    <string name="auth_forgot_password">Forgot Password?</string>
+    <string name="auth_create_account">Create Account</string>
+    <string name="auth_back_to_login">Back to Sign In</string>
+
+    <!-- Feed -->
+    <string name="feed_tab_friends">Friends</string>
+    <string name="feed_tab_following">Following</string>
+    <string name="feed_tab_for_you">For You</string>
+    <string name="feed_follow">Follow</string>
+    <string name="feed_following">Following</string>
+    <string name="feed_comments_title">Comments</string>
+    <string name="feed_share_title">Share Reel</string>
+    <string name="feed_sound_on">Sound ON</string>
+    <string name="feed_sound_off">Sound OFF</string>
+    <string name="feed_tap_enable_sound">Tap to Enable Sound</string>
+
+    <!-- Explore -->
+    <string name="explore_search_hint">Search creators, sounds, #tags</string>
+    <string name="explore_popular_creators">Popular Creators</string>
+    <string name="explore_trending_videos">Trending Reels</string>
+
+    <!-- Create -->
+    <string name="create_title">Create Reel</string>
+    <string name="create_gallery">Gallery</string>
+    <string name="create_next">Next</string>
+    <string name="create_post_reel">Post</string>
+    <string name="create_save_draft">Save Draft</string>
+
+    <!-- Inbox -->
+    <string name="inbox_title">Inbox</string>
+    <string name="inbox_tab_notifications">Activity</string>
+    <string name="inbox_tab_messages">Messages</string>
+
+    <!-- Profile -->
+    <string name="profile_edit">Edit Profile</string>
+    <string name="profile_followers">Followers</string>
+    <string name="profile_following">Following</string>
+    <string name="profile_likes">Likes</string>
+</resources>
