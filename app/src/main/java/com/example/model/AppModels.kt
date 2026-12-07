@@ -17,6 +17,7 @@ enum class AuthMode {
 
 enum class AuthScreenState {
     LOGIN,
+    OTP_VERIFICATION,
     SIGN_UP,
     FORGOT_PASSWORD
 }
@@ -157,6 +158,18 @@ data class UserProfile(
 data class AuthFormFeedback(
     val isSuccess: Boolean,
     val message: String
+)
+
+data class PhoneAuthUiState(
+    val phoneDigits: String = "",
+    val formattedPhoneE164: String = "",
+    val verificationId: String? = null,
+    val isSendingOtp: Boolean = false,
+    val isVerifyingOtp: Boolean = false,
+    val otpCode: String = "",
+    val resendSecondsRemaining: Int = 0,
+    val errorMessage: String? = null,
+    val statusMessage: String? = null
 )
 
 data class CreateDraft(

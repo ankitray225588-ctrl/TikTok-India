@@ -1,5 +1,6 @@
 package com.example.ui.screens.auth
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,9 +65,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.firebase.GoogleSignInButton
+import com.example.data.firebase.findActivity
 import com.example.model.AuthFormFeedback
 import com.example.model.AuthMode
 import com.example.model.AuthScreenState
+import com.example.model.PhoneAuthUiState
 import com.example.ui.components.PrototypeNoticeBanner
 import com.example.ui.components.TikTokIndiaBrandMark
 import com.example.ui.components.TricolorAccentBar
@@ -90,9 +95,15 @@ fun AuthFlowScreen(
     screenState: AuthScreenState,
     authMode: AuthMode,
     feedback: AuthFormFeedback?,
+    phoneAuthState: PhoneAuthUiState,
     onSelectScreenState: (AuthScreenState) -> Unit,
     onSelectAuthMode: (AuthMode) -> Unit,
-    onSignInPhone: (String) -> Unit,
+    onPhoneInputChanged: (String) -> Unit,
+    onSendPhoneOtp: (Activity?) -> Unit,
+    onOtpCodeChanged: (String) -> Unit,
+    onVerifyPhoneOtp: () -> Unit,
+    onResendPhoneOtp: (Activity?) -> Unit,
+    onBackFromOtp: () -> Unit,
     onSignInEmail: (String, String) -> Unit,
     onFirebaseGoogleSuccess: (FirebaseUser) -> Unit,
     onFirebaseGoogleError: (String) -> Unit,
@@ -101,7 +112,11 @@ fun AuthFlowScreen(
     onContinueAsGuest: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (screenState != AuthScreenState.LOGIN) {
+    val activity = LocalContext.current.findActivity()
+
+    if (screenState == AuthScreenState.OTP_VERIFICATION) {
+        BackHandler { onBackFromOtp() }
+    } else if (screenState != AuthScreenState.LOGIN) {
         BackHandler { onSelectScreenState(AuthScreenState.LOGIN) }
     }
 
@@ -134,14 +149,23 @@ fun AuthFlowScreen(
                 AuthScreenState.LOGIN -> LoginContent(
                     authMode = authMode,
                     feedback = feedback,
+                    phoneAuthState = phoneAuthState,
                     onSelectAuthMode = onSelectAuthMode,
-                    onSignInPhone = onSignInPhone,
+                    onPhoneInputChanged = onPhoneInputChanged,
+                    onSendPhoneOtp = { onSendPhoneOtp(activity) },
                     onSignInEmail = onSignInEmail,
                     onFirebaseGoogleSuccess = onFirebaseGoogleSuccess,
                     onFirebaseGoogleError = onFirebaseGoogleError,
                     onNavigateSignUp = { onSelectScreenState(AuthScreenState.SIGN_UP) },
                     onNavigateForgot = { onSelectScreenState(AuthScreenState.FORGOT_PASSWORD) },
                     onContinueAsGuest = onContinueAsGuest
+                )
+                AuthScreenState.OTP_VERIFICATION -> OtpVerificationScreen(
+                    phoneAuthState = phoneAuthState,
+                    onOtpChange = onOtpCodeChanged,
+                    onVerifyOtp = onVerifyPhoneOtp,
+                    onResendOtp = { onResendPhoneOtp(activity) },
+                    onBackToPhoneInput = onBackFromOtp
                 )
                 AuthScreenState.SIGN_UP -> SignUpContent(
                     feedback = feedback,
@@ -162,8 +186,10 @@ fun AuthFlowScreen(
 private fun LoginContent(
     authMode: AuthMode,
     feedback: AuthFormFeedback?,
+    phoneAuthState: PhoneAuthUiState,
     onSelectAuthMode: (AuthMode) -> Unit,
-    onSignInPhone: (String) -> Unit,
+    onPhoneInputChanged: (String) -> Unit,
+    onSendPhoneOtp: () -> Unit,
     onSignInEmail: (String, String) -> Unit,
     onFirebaseGoogleSuccess: (FirebaseUser) -> Unit,
     onFirebaseGoogleError: (String) -> Unit,
@@ -171,9 +197,8 @@ private fun LoginContent(
     onNavigateForgot: () -> Unit,
     onContinueAsGuest: () -> Unit
 ) {
-    var phoneInput by remember { mutableStateOf("9876543210") }
-    var emailInput by remember { mutableStateOf("creator@example.in") }
-    var passwordInput by remember { mutableStateOf("creator123") }
+    var emailInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
     Spacer(modifier = Modifier.height(8.dp))
@@ -223,12 +248,14 @@ private fun LoginContent(
 
     if (authMode == AuthMode.PHONE) {
         OutlinedTextField(
-            value = phoneInput,
-            onValueChange = { value -> phoneInput = value.filter { it.isDigit() }.take(10) },
+            value = phoneAuthState.phoneDigits,
+            onValueChange = onPhoneInputChanged,
+            enabled = !phoneAuthState.isSendingOtp,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("login_phone_input"),
             label = { Text("Indian Mobile Number") },
+            placeholder = { Text("98765 43210", color = TextMuted) },
             prefix = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
@@ -255,7 +282,7 @@ private fun LoginContent(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Preview OTP flow: tap Sign In to load a sample Indian creator profile.",
+            text = "We will send a 6-digit SMS verification code via Firebase Authentication.",
             style = MaterialTheme.typography.bodySmall,
             color = TextMuted,
             modifier = Modifier.fillMaxWidth()
@@ -304,30 +331,39 @@ private fun LoginContent(
         )
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End
-    ) {
-        TextButton(
-            onClick = onNavigateForgot,
-            modifier = Modifier.testTag("forgot_password_button")
+    if (authMode == AuthMode.EMAIL) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
         ) {
-            Text(stringResource(R.string.auth_forgot_password), color = NeonCyan)
+            TextButton(
+                onClick = onNavigateForgot,
+                modifier = Modifier.testTag("forgot_password_button")
+            ) {
+                Text(stringResource(R.string.auth_forgot_password), color = NeonCyan)
+            }
         }
+    } else {
+        Spacer(modifier = Modifier.height(8.dp))
     }
 
-    AuthFeedbackBanner(feedback)
+    val effectiveFeedback = feedback ?: phoneAuthState.errorMessage?.let {
+        if (authMode == AuthMode.PHONE) AuthFormFeedback(false, it) else null
+    }
+    AuthFeedbackBanner(effectiveFeedback)
 
     Spacer(modifier = Modifier.height(6.dp))
 
+    val isSendingPhoneOtp = authMode == AuthMode.PHONE && phoneAuthState.isSendingOtp
     Button(
         onClick = {
             if (authMode == AuthMode.PHONE) {
-                onSignInPhone(phoneInput)
+                onSendPhoneOtp()
             } else {
                 onSignInEmail(emailInput, passwordInput)
             }
         },
+        enabled = !isSendingPhoneOtp,
         modifier = Modifier
             .fillMaxWidth()
             .height(54.dp)
@@ -335,13 +371,32 @@ private fun LoginContent(
         shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = NeonPink,
-            contentColor = TricolorWhite
+            contentColor = TricolorWhite,
+            disabledContainerColor = ObsidianElevated,
+            disabledContentColor = TextMuted
         )
     ) {
-        Text(
-            text = stringResource(R.string.auth_login_cta),
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-        )
+        if (isSendingPhoneOtp) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                color = TricolorWhite,
+                strokeWidth = 2.dp
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "Sending OTP...",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+        } else {
+            Text(
+                text = if (authMode == AuthMode.PHONE) {
+                    stringResource(R.string.auth_send_otp)
+                } else {
+                    stringResource(R.string.auth_login_cta)
+                },
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+        }
     }
 
     Spacer(modifier = Modifier.height(16.dp))

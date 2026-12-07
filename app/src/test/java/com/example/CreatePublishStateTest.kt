@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.example.data.firebase.CloudPublishRepository
 import com.example.data.firebase.FirestoreReelDocument
+import com.example.data.firebase.FirestoreUserProfileDoc
 import com.example.model.CreateDraft
 import com.example.model.CreateFlowStep
 import com.example.model.MainNavDestination
@@ -86,6 +87,8 @@ class CreatePublishStateTest {
     fun publishDoesNotPretendSuccessWhenFirebaseUserOrRepoFails() = runTest {
         val failingRepo = object : CloudPublishRepository {
             override fun observeUserReels(userId: String): Flow<List<FirestoreReelDocument>> = flowOf(emptyList())
+            override suspend fun getUserProfile(userId: String): Result<FirestoreUserProfileDoc?> =
+                Result.success(null)
             override suspend fun upsertUserProfile(displayName: String, handle: String, bio: String, city: String) =
                 Result.success(Unit)
             override suspend fun publishVideoToCloud(

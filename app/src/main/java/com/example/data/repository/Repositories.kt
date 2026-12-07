@@ -13,8 +13,6 @@ import com.example.model.VideoReel
  */
 
 interface AuthRepository {
-    // TODO: Connect FirebaseAuth.getInstance() for Phone OTP, Email/Password, and CredentialManager Google Sign-In
-    suspend fun signInWithPhonePrototype(phoneDigits: String): Result<UserProfile>
     suspend fun signInWithEmailPrototype(email: String, password: String): Result<UserProfile>
     suspend fun signInWithGooglePrototype(): Result<UserProfile>
     suspend fun createAccountPrototype(

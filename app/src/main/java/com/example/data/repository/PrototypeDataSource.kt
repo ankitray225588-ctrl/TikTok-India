@@ -15,23 +15,6 @@ import com.example.ui.theme.TricolorGreen
 import com.example.ui.theme.TricolorSaffron
 
 class PrototypeAuthRepository : AuthRepository {
-    override suspend fun signInWithPhonePrototype(phoneDigits: String): Result<UserProfile> {
-        val clean = phoneDigits.filter { it.isDigit() }
-        if (clean.length != 10) {
-            return Result.failure(IllegalArgumentException("Enter a valid 10-digit Indian mobile number."))
-        }
-        return Result.success(
-            PrototypeDataSource.defaultProfile.copy(
-                id = "current_user_01",
-                displayName = "Sample Creator",
-                handle = "@creator_india",
-                bio = "Short-form storyteller • Culture, food & music across Bharat",
-                city = "New Delhi, India",
-                isGuestPreview = false
-            )
-        )
-    }
-
     override suspend fun signInWithEmailPrototype(email: String, password: String): Result<UserProfile> {
         if (!email.contains("@") || password.length < 6) {
             return Result.failure(IllegalArgumentException("Enter a valid email and 6+ character password."))

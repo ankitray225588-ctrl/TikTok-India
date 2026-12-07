@@ -1,11 +1,15 @@
 package com.example.viewmodel
 
+import android.app.Activity
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.data.firebase.CloudPublishRepository
+import com.example.data.firebase.FirebasePhoneAuthGateway
+import com.example.data.firebase.IndianPhoneValidator
+import com.example.data.firebase.PhoneAuthGateway
 import com.example.data.repository.AuthRepository
 import com.example.data.repository.FeedRepository
 import com.example.data.repository.MessagingRepository
@@ -28,6 +32,7 @@ import com.example.model.InboxTab
 import com.example.model.MainNavDestination
 import com.example.model.NotificationItem
 import com.example.model.NotificationType
+import com.example.model.PhoneAuthUiState
 import com.example.model.ProfileTab
 import com.example.model.UploadProgressState
 import com.example.model.UserProfile
@@ -37,6 +42,7 @@ import com.example.ui.theme.NeonPink
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,6 +56,7 @@ data class TikTokIndiaUiState(
     val authScreenState: AuthScreenState = AuthScreenState.LOGIN,
     val authMode: AuthMode = AuthMode.PHONE,
     val authFeedback: AuthFormFeedback? = null,
+    val phoneAuthState: PhoneAuthUiState = PhoneAuthUiState(),
     val currentNav: MainNavDestination = MainNavDestination.HOME,
     val selectedFeedTab: FeedTab = FeedTab.FOR_YOU,
     val reels: List<VideoReel> = emptyList(),
@@ -80,10 +87,12 @@ class TikTokIndiaViewModel(
     private val feedRepository: FeedRepository = PrototypeFeedRepository(),
     private val messagingRepository: MessagingRepository = PrototypeMessagingRepository(),
     private val profileRepository: ProfileRepository = PrototypeProfileRepository(),
-    private val cloudPublishRepository: CloudPublishRepository? = null
+    private val cloudPublishRepository: CloudPublishRepository? = null,
+    private val phoneAuthGateway: PhoneAuthGateway = FirebasePhoneAuthGateway()
 ) : ViewModel() {
 
     private var cloudReelsJob: Job? = null
+    private var otpTimerJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         TikTokIndiaUiState(
@@ -106,31 +115,228 @@ class TikTokIndiaViewModel(
     }
 
     fun setAuthMode(mode: AuthMode) {
-        _uiState.update { it.copy(authMode = mode, authFeedback = null) }
+        _uiState.update {
+            it.copy(
+                authMode = mode,
+                authFeedback = null,
+                phoneAuthState = it.phoneAuthState.copy(errorMessage = null)
+            )
+        }
     }
 
     fun clearAuthFeedback() {
         _uiState.update { it.copy(authFeedback = null) }
     }
 
-    fun signInWithPhone(phoneDigits: String) {
-        viewModelScope.launch {
-            authRepository.signInWithPhonePrototype(phoneDigits)
-                .onSuccess { profile ->
-                    _uiState.update {
-                        it.copy(
-                            isAuthenticated = true,
-                            userProfile = profile,
-                            authFeedback = null,
-                            snackbarMessage = "Signed in as ${profile.handle} (Prototype Mode)"
+    fun updatePhoneDigits(rawInput: String) {
+        val clean = IndianPhoneValidator.normalizeDigits(rawInput)
+        _uiState.update { state ->
+            state.copy(
+                authFeedback = null,
+                phoneAuthState = state.phoneAuthState.copy(
+                    phoneDigits = clean,
+                    errorMessage = null,
+                    statusMessage = null
+                )
+            )
+        }
+    }
+
+    fun sendPhoneOtp(activity: Activity?, isResend: Boolean = false) {
+        val currentPhone = _uiState.value.phoneAuthState
+        if (currentPhone.isSendingOtp || currentPhone.isVerifyingOtp) return
+
+        val validation = IndianPhoneValidator.validateIndianMobile(currentPhone.phoneDigits)
+        val e164Phone = validation.getOrElse { err ->
+            val msg = err.message ?: "Enter a valid 10-digit Indian mobile number (+91)."
+            _uiState.update { state ->
+                state.copy(
+                    authFeedback = AuthFormFeedback(false, msg),
+                    phoneAuthState = state.phoneAuthState.copy(errorMessage = msg)
+                )
+            }
+            return
+        }
+
+        if (activity == null) {
+            val msg = "Unable to start OTP verification from this screen. Please reopen the app."
+            _uiState.update { state ->
+                state.copy(
+                    authFeedback = AuthFormFeedback(false, msg),
+                    phoneAuthState = state.phoneAuthState.copy(errorMessage = msg)
+                )
+            }
+            return
+        }
+
+        _uiState.update { state ->
+            state.copy(
+                authFeedback = null,
+                phoneAuthState = state.phoneAuthState.copy(
+                    formattedPhoneE164 = e164Phone,
+                    isSendingOtp = true,
+                    errorMessage = null,
+                    statusMessage = null
+                )
+            )
+        }
+
+        phoneAuthGateway.sendVerificationCode(
+            activity = activity,
+            e164Phone = e164Phone,
+            isResend = isResend,
+            onCodeSent = { verificationId ->
+                val formattedDisplay = IndianPhoneValidator.formatDisplayPhone(e164Phone)
+                _uiState.update { state ->
+                    state.copy(
+                        authScreenState = AuthScreenState.OTP_VERIFICATION,
+                        authFeedback = null,
+                        phoneAuthState = state.phoneAuthState.copy(
+                            formattedPhoneE164 = e164Phone,
+                            verificationId = verificationId,
+                            isSendingOtp = false,
+                            otpCode = "",
+                            errorMessage = null,
+                            statusMessage = "6-digit OTP sent to $formattedDisplay"
                         )
-                    }
+                    )
                 }
-                .onFailure { error ->
-                    _uiState.update {
-                        it.copy(authFeedback = AuthFormFeedback(false, error.message ?: "Phone sign-in error"))
-                    }
+                startOtpResendCountdown()
+            },
+            onAutoVerified = { user ->
+                otpTimerJob?.cancel()
+                _uiState.update { state ->
+                    state.copy(
+                        phoneAuthState = PhoneAuthUiState(),
+                        snackbarMessage = "Mobile number verified automatically!"
+                    )
                 }
+                onFirebaseUserChanged(user)
+            },
+            onVerificationFailed = { message ->
+                _uiState.update { state ->
+                    state.copy(
+                        authFeedback = if (state.authScreenState == AuthScreenState.LOGIN) {
+                            AuthFormFeedback(false, message)
+                        } else {
+                            null
+                        },
+                        phoneAuthState = state.phoneAuthState.copy(
+                            isSendingOtp = false,
+                            errorMessage = message,
+                            statusMessage = null
+                        )
+                    )
+                }
+            }
+        )
+    }
+
+    fun updateOtpCode(rawCode: String) {
+        val clean = rawCode.filter { it.isDigit() }.take(6)
+        _uiState.update { state ->
+            state.copy(
+                phoneAuthState = state.phoneAuthState.copy(
+                    otpCode = clean,
+                    errorMessage = null
+                )
+            )
+        }
+    }
+
+    fun verifyPhoneOtp() {
+        val phoneState = _uiState.value.phoneAuthState
+        if (phoneState.isVerifyingOtp || phoneState.isSendingOtp) return
+
+        val verificationId = phoneState.verificationId
+        if (verificationId.isNullOrBlank()) {
+            _uiState.update { state ->
+                state.copy(
+                    phoneAuthState = state.phoneAuthState.copy(
+                        errorMessage = "OTP session expired. Tap Resend OTP to receive a new code."
+                    )
+                )
+            }
+            return
+        }
+
+        if (phoneState.otpCode.length != 6) {
+            _uiState.update { state ->
+                state.copy(
+                    phoneAuthState = state.phoneAuthState.copy(
+                        errorMessage = "Enter the 6-digit OTP sent to your mobile number."
+                    )
+                )
+            }
+            return
+        }
+
+        _uiState.update { state ->
+            state.copy(
+                phoneAuthState = state.phoneAuthState.copy(
+                    isVerifyingOtp = true,
+                    errorMessage = null
+                )
+            )
+        }
+
+        viewModelScope.launch {
+            val result = phoneAuthGateway.verifyOtpCode(verificationId, phoneState.otpCode)
+            result.onSuccess { user ->
+                otpTimerJob?.cancel()
+                _uiState.update { state ->
+                    state.copy(
+                        phoneAuthState = PhoneAuthUiState(),
+                        snackbarMessage = "Mobile number verified! Welcome to TikTok India"
+                    )
+                }
+                onFirebaseUserChanged(user)
+            }.onFailure { error ->
+                _uiState.update { state ->
+                    state.copy(
+                        phoneAuthState = state.phoneAuthState.copy(
+                            isVerifyingOtp = false,
+                            errorMessage = error.message ?: "OTP verification failed. Please retry."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun backFromOtpVerification() {
+        otpTimerJob?.cancel()
+        _uiState.update { state ->
+            state.copy(
+                authScreenState = AuthScreenState.LOGIN,
+                authFeedback = null,
+                phoneAuthState = state.phoneAuthState.copy(
+                    isSendingOtp = false,
+                    isVerifyingOtp = false,
+                    otpCode = "",
+                    resendSecondsRemaining = 0,
+                    errorMessage = null,
+                    statusMessage = null
+                )
+            )
+        }
+    }
+
+    private fun startOtpResendCountdown() {
+        otpTimerJob?.cancel()
+        otpTimerJob = viewModelScope.launch {
+            for (remaining in 60 downTo 0) {
+                _uiState.update { state ->
+                    state.copy(
+                        phoneAuthState = state.phoneAuthState.copy(
+                            resendSecondsRemaining = remaining
+                        )
+                    )
+                }
+                if (remaining > 0) {
+                    delay(1000L)
+                }
+            }
         }
     }
 
@@ -237,32 +443,91 @@ class TikTokIndiaViewModel(
             return
         }
 
-        val displayName = user.displayName?.takeIf { it.isNotBlank() } ?: "Bharat Creator"
-        val emailHandle = user.email?.substringBefore("@")
+        val phoneDigitsSuffix = user.phoneNumber
+            ?.filter { it.isDigit() }
+            ?.takeLast(4)
+            ?.takeIf { it.isNotBlank() }
+
+        val displayName = user.displayName?.takeIf { it.isNotBlank() }
+            ?: if (phoneDigitsSuffix != null) "Creator $phoneDigitsSuffix" else "Bharat Creator"
+
+        val derivedHandle = user.email?.substringBefore("@")
             ?.lowercase()
             ?.replace(Regex("[^a-z0-9_]"), "_")
             ?.take(24)
-            ?.ifBlank { "creator_india" }
-            ?: "creator_india"
-        val handle = "@$emailHandle"
+            ?.ifBlank { null }
+            ?: if (phoneDigitsSuffix != null) {
+                "creator_$phoneDigitsSuffix"
+            } else {
+                "user_${user.uid.take(6).lowercase()}"
+            }
+        val handle = "@$derivedHandle"
 
         _uiState.update { state ->
-            state.copy(
-                isAuthenticated = true,
-                firebaseUid = user.uid,
-                firebaseEmail = user.email,
-                authFeedback = null,
-                userProfile = state.userProfile.copy(
+            val isSameUser = state.firebaseUid == user.uid
+            val baseProfile = if (isSameUser) {
+                state.userProfile.copy(
                     id = user.uid,
-                    displayName = displayName,
-                    handle = handle,
+                    displayName = state.userProfile.displayName.ifBlank { displayName },
+                    handle = state.userProfile.handle.ifBlank { handle },
                     avatarPhotoUri = user.photoUrl?.toString() ?: state.userProfile.avatarPhotoUri,
                     isGuestPreview = false
                 )
+            } else {
+                UserProfile(
+                    id = user.uid,
+                    displayName = displayName,
+                    handle = handle,
+                    bio = if (!user.phoneNumber.isNullOrBlank()) {
+                        "Verified mobile creator on TikTok India"
+                    } else {
+                        "Creator on TikTok India"
+                    },
+                    city = "India",
+                    followersCount = 0,
+                    followingCount = 0,
+                    totalLikesCount = 0,
+                    avatarColor = NeonCyan,
+                    avatarDrawableRes = null,
+                    avatarPhotoUri = user.photoUrl?.toString(),
+                    isGuestPreview = false
+                )
+            }
+            state.copy(
+                isAuthenticated = true,
+                authScreenState = AuthScreenState.LOGIN,
+                currentNav = if (!state.isAuthenticated) MainNavDestination.HOME else state.currentNav,
+                firebaseUid = user.uid,
+                firebaseEmail = user.email,
+                authFeedback = null,
+                userProfile = baseProfile
             )
         }
 
+        hydrateFirestoreProfile(user.uid)
         startObservingCloudReels(user.uid)
+    }
+
+    private fun hydrateFirestoreProfile(uid: String) {
+        val repo = cloudPublishRepository ?: return
+        viewModelScope.launch {
+            repo.getUserProfile(uid).onSuccess { doc ->
+                if (doc != null) {
+                    _uiState.update { state ->
+                        if (state.firebaseUid != uid) return@update state
+                        state.copy(
+                            userProfile = state.userProfile.copy(
+                                displayName = doc.displayName.ifBlank { state.userProfile.displayName },
+                                handle = doc.handle.ifBlank { state.userProfile.handle },
+                                bio = doc.bio.ifBlank { state.userProfile.bio },
+                                city = doc.city.ifBlank { state.userProfile.city },
+                                avatarPhotoUri = doc.avatarUrl ?: state.userProfile.avatarPhotoUri
+                            )
+                        )
+                    }
+                }
+            }
+        }
     }
 
     fun onGoogleAuthError(message: String) {
@@ -300,12 +565,18 @@ class TikTokIndiaViewModel(
     fun signOutToAuth() {
         cloudReelsJob?.cancel()
         cloudReelsJob = null
+        otpTimerJob?.cancel()
+        otpTimerJob = null
+        phoneAuthGateway.clearSession()
         _uiState.update {
             it.copy(
                 isAuthenticated = false,
                 firebaseUid = null,
                 firebaseEmail = null,
                 authScreenState = AuthScreenState.LOGIN,
+                authFeedback = null,
+                phoneAuthState = PhoneAuthUiState(),
+                userProfile = profileRepository.getDefaultProfile(),
                 currentNav = MainNavDestination.HOME,
                 activeChatThreadId = null
             )

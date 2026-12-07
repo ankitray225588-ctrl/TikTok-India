@@ -103,8 +103,21 @@ data class FirestoreReelDocument(
     }
 }
 
+@Keep
+@IgnoreExtraProperties
+data class FirestoreUserProfileDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val handle: String = "",
+    val bio: String = "",
+    val city: String = "",
+    val avatarUrl: String? = null
+)
+
 interface CloudPublishRepository {
     fun observeUserReels(userId: String): Flow<List<FirestoreReelDocument>>
+    suspend fun getUserProfile(userId: String): Result<FirestoreUserProfileDoc?>
     suspend fun upsertUserProfile(
         displayName: String,
         handle: String,
@@ -166,6 +179,28 @@ class FirebasePublishRepository(
             .collect { emit(it) }
     }
 
+    override suspend fun getUserProfile(userId: String): Result<FirestoreUserProfileDoc?> {
+        val currentUid = auth.currentUser?.uid
+        if (userId.isBlank() || currentUid.isNullOrBlank() || currentUid != userId) {
+            return Result.success(null)
+        }
+        val docRef = db.collection("users").document(userId)
+        return try {
+            val snap = docRef.get().await()
+            val profile = if (snap.exists()) {
+                snap.toObject(FirestoreUserProfileDoc::class.java)
+            } else {
+                null
+            }
+            Result.success(profile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docRef.path)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun upsertUserProfile(
         displayName: String,
         handle: String,
@@ -173,7 +208,7 @@ class FirebasePublishRepository(
         city: String
     ): Result<Unit> {
         val uid = auth.currentUser?.uid
-            ?: return Result.failure(IllegalStateException("Google Sign-In required"))
+            ?: return Result.failure(IllegalStateException("Sign in required"))
         val docRef = db.collection("users").document(uid)
         return try {
             val cleanName = displayName.trim().take(60).ifBlank { "Bharat Creator" }
@@ -226,7 +261,7 @@ class FirebasePublishRepository(
     ): Result<VideoReel> {
         val currentUser = auth.currentUser
             ?: return Result.failure(
-                IllegalStateException("Sign in with Google first to upload videos to Firebase Cloud Storage and Firestore.")
+                IllegalStateException("Sign in with Phone OTP or Google first to upload videos to Firebase Cloud Storage and Firestore.")
             )
         val uid = currentUser.uid
         val reelId = "reel_${UUID.randomUUID().toString().replace("-", "").take(16)}"
