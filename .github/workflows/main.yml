@@ -23,6 +23,7 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+
       - name: Create debug keystore
         run: |
           keytool -genkeypair -v \
@@ -34,6 +35,13 @@ jobs:
             -keysize 2048 \
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Show signing certificate fingerprints
+        run: |
+          keytool -list -v -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey
+
 
       - name: Build Debug APK
         run: |
